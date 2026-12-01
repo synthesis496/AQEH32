@@ -146,3 +146,99 @@ def apply_correction(rho, e_star):
     U[idx_from, idx_to] = 1.0
     return U @ rho @ U.conj().T
 
+
+def inject_error(rho, error_tuple):
+    """Apply an error tuple to ``rho`` using the decoder's basis-state convention."""
+    error_tuple = tuple(error_tuple)
+    if len(error_tuple) != N_SITES:
+        raise ValueError(f"error_tuple must contain {N_SITES} entries")
+    if any(not isinstance(x, (int, np.integer)) or not 0 <= x < DIM_QUDIT
+           for x in error_tuple):
+        raise ValueError(f"each error entry must be an integer from 0 to {DIM_QUDIT - 1}")
+    if np.shape(rho) != (total_dim(), total_dim()):
+        raise ValueError(f"rho must have shape {(total_dim(), total_dim())}")
+    # apply_correction's swap is its own inverse, so it also provides a
+    # consistent injection operation for the existing error-tuple convention.
+    return apply_correction(rho, error_tuple)
+
+
+def measure_syndrome(rho):
+    """Return the rounded total-charge syndrome (dQA, dQB) measured from rho."""
+    if np.shape(rho) != (total_dim(), total_dim()):
+        raise ValueError(f"rho must have shape {(total_dim(), total_dim())}")
+    total_q_a = np.zeros((total_dim(), total_dim()), dtype=complex)
+    total_q_b = np.zeros((total_dim(), total_dim()), dtype=complex)
+    for site in range(N_SITES):
+        total_q_a += embed(Q_A_SINGLE, site)
+        total_q_b += embed(Q_B_SINGLE, site)
+    d_qa = np.trace(rho @ total_q_a).real
+    d_qb = np.trace(rho @ total_q_b).real
+    # Decoder.decode expects integer charges for its modular-conservation check.
+    return int(np.rint(d_qa)), int(np.rint(d_qb))
+
+
+def run_hybrid_simulation(rho0, t_max, dt, initial_error=None):
+    """Run passive Lindblad evolution with Fibonacci-timed active correction.
+
+    Returns ``(final_rho, fidelity)`` where fidelity is the squared Uhlmann
+    fidelity against the original ``rho0`` (before any optional injected error).
+    """
+    if dt <= 0:
+        raise ValueError("dt must be positive")
+    if t_max < 0:
+        raise ValueError("t_max must be non-negative")
+    if np.shape(rho0) != (total_dim(), total_dim()):
+        raise ValueError(f"rho0 must have shape {(total_dim(), total_dim())}")
+
+    reference_rho = np.asarray(rho0, dtype=complex).copy()
+    rho = reference_rho.copy()
+    if initial_error is not None:
+        rho = inject_error(rho, initial_error)
+
+    L = build_L_heal()
+    decoder = Decoder()
+    candidates = decoder.step3_generate_candidates()
+    correction_times = T_fibonacci(t_max)
+    next_correction = 0
+    elapsed = 0.0
+
+    # Split an Euler step when needed so Fibonacci events are not skipped when
+    # dt does not divide their timestamps exactly.
+    while elapsed < t_max:
+        next_time = min(elapsed + dt, t_max)
+        if next_correction < len(correction_times):
+            event_time = correction_times[next_correction]
+            if elapsed < event_time <= next_time:
+                next_time = event_time
+
+        step_dt = next_time - elapsed
+        rho = lindblad_step(rho, L, step_dt)
+        elapsed = next_time
+
+        if (next_correction < len(correction_times)
+                and np.isclose(elapsed, correction_times[next_correction], rtol=0.0, atol=1e-12)):
+            syndrome = measure_syndrome(rho)
+            error_estimate = decoder.decode(syndrome, candidates)
+            rho = apply_correction(rho, error_estimate)
+            next_correction += 1
+
+    # Uhlmann fidelity: F(rho0, rho) = (Tr sqrt(sqrt(rho0) rho sqrt(rho0)))^2.
+    reference_rho = (reference_rho + reference_rho.conj().T) / 2
+    rho = (rho + rho.conj().T) / 2
+    eigenvalues, eigenvectors = np.linalg.eigh(reference_rho)
+    sqrt_reference = (eigenvectors * np.sqrt(np.clip(eigenvalues, 0.0, None))) @ eigenvectors.conj().T
+    middle = sqrt_reference @ rho @ sqrt_reference
+    middle = (middle + middle.conj().T) / 2
+    fidelity_eigenvalues = np.linalg.eigvalsh(middle)
+    fidelity = float(np.clip(np.sum(np.sqrt(np.clip(fidelity_eigenvalues, 0.0, None))) ** 2, 0.0, 1.0))
+    return rho, fidelity
+
+
+if __name__ == "__main__":
+    initial_state = np.zeros(total_dim(), dtype=complex)
+    initial_state[0] = 1.0
+    initial_rho = np.outer(initial_state, initial_state.conj())
+    final_rho, final_fidelity = run_hybrid_simulation(
+        initial_rho, t_max=1.0, dt=0.05, initial_error=(1, 0, 0)
+    )
+    print(f"Final fidelity: {final_fidelity:.6f}")
