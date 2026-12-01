@@ -127,3 +127,5 @@ PYTHONPATH=src pytest
 ## License
 
 GNU Affero General Public License v3.0; see [`LICENSE`](LICENSE).
+
+Chutiphong. (2026). synthesis496/AQEH32: AQEH32 (Version v1.3.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24715316
