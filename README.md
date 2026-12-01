@@ -1,154 +1,223 @@
-# AQEH32: Hybrid Quantum Error-Correction & Passive-Healing Simulator
+# AQEH32: Hybrid Quantum Error-Correction and Passive-Healing Simulator
 
-**ผู้พัฒนา / Architect:** Chutiphong Bunloed (Buriram, Thailand)  
+**Architect:** Chutiphong Bunloed (Buriram, Thailand)  
 **ORCID:** [0009-0003-4295-7521](https://orcid.org/0009-0003-4295-7521)  
 **DOI:** [10.5281/Zenodo.23286311](https://doi.org/10.5281/zenodo.23286311)  
-**ภาษา:** Python  
-**ไลเซนส์:** GNU Affero General Public License v3.0 (ดู [`LICENSE`](LICENSE))
+**Language:** Python  
+**License:** GNU Affero General Public License v3.0 — see [`LICENSE`](LICENSE)
 
-AQEH32 เป็นโค้ดจำลองเชิงทดลองสำหรับระบบ qudit 5 ระดับหลายไซต์ โดยรวมองค์ประกอบที่แยกกันเป็นฟ��งก์ชัน ได้แก่ charge operators, mirror operator, ตารางเวลา Fibonacci, ตัวสร้าง candidate สำหรับ decoder, jump operator และการจำลอง Lindblad แบบก้าวเวลาอย่างง่าย
+AQEH32 is an experimental Python simulator for a 5-level qudit system on multiple sites. The repository combines several independently implemented components: charge operators, a mirror permutation operator, a Fibonacci timing function, an active error-candidate decoder, a Lindblad jump operator, and a forward-Euler state evolution loop.
 
-> **ขอบเขตของโค้ดปัจจุบัน:** ไฟล์ที่ใช้งานคือ [`aqeh.py`](aqeh.py) ซึ่งเป็นโมดูล Python ขนาดเล็ก ไม่ใช่แพ็กเกจที่มี CLI หรือระบบจำลองครบวงจร การเรียกแต่ละชั้นต้องทำจาก Python เอง ฟังก์ชันบางส่วนไม่ได้เชื่อมต่อกันโดยอัตโนมัติ และแบบจำลองนี้ไม่ควรตีความว่าเป็นการรับประกันการแก้ไขข้อผิดพลาดควอนตัมจริง
+> **Scope:** The active implementation is [`aqeh.py`](aqeh.py). It is a standalone module rather than an installed package or command-line application. The simulator components must be called manually; there is no complete automatic hybrid simulation workflow, package configuration, or test suite in the repository.
 
-## ความสามารถที่มีในโค้ด
+## Implemented Features
 
-- กำหนด qudit ขนาด 5 ระดับ และค่าเริ่มต้น 3 ไซต์ (Hilbert space มีมิติรวม `5**3 = 125`)
-- สร้าง charge operators แบบ diagonal สองชุด และคำนวณผลรวม charge ของ error tuple
-- สร้าง mirror operator `U_Fold` จากการกลับลำดับระดับของ qudit ในแต่ละไซต์
-- สร้างรายการเวลา Fibonacci ที่ไม่เกินเวลาที่กำหนด
-- สร้าง candidate error และกรองด้วยเงื่อนไข conservation กับ mirror
-- สร้าง jump operator รวมของทุกไซต์ และจำลอง Lindblad evolution ด้วย forward Euler หนึ่งก้าวต่อช่วงเวลา
-- สร้างเมทริกซ์สำหรับ `apply_correction` จาก candidate ที่ decoder เลือก
+- Configures 5-level qudits across 3 sites by default.
+- Defines two single-site diagonal charge operators.
+- Builds a mirrored permutation operator, `U_Fold`, for each site.
+- Generates Fibonacci-based healing timestamps.
+- Generates and filters low-weight error candidates.
+- Builds a Lindblad healing operator for all sites.
+- Evolves a density matrix with one explicit forward-Euler Lindblad step per time interval.
+- Applies a permutation transformation selected from a decoded error tuple.
 
-คำว่า **SO(32)-inspired** ในชื่อส่วน charge operators เป็นคำอธิบายแนวคิดในโค้ดเท่านั้น: implementation นี้มี diagonal charge operators ตามที่ระบุด้านล่าง ไม่ได้สร้างหรือจำลองพีชคณิต Lie group `SO(32)` อย่างครบถ้วน
+The SO(32) terminology in the repository description refers to the conceptual inspiration for the charge-sector implementation. The current code defines only the diagonal charge operators described below; it does not implement the SO(32) Lie algebra or group in full.
 
-## ข้อกำหนดและติดตั้ง
+## Requirements
 
-- Python 3.8 ขึ้นไป
+- Python 3.8 or later
 - NumPy
-- SciPy (โค้ด import `scipy.linalg.expm` แต่ใน implementation ปัจจุบันไม่มีการเรียกใช้ `expm`)
+- SciPy
 
-ติดตั้ง dependency:
+Install the dependencies:
 
 ```bash
 python -m pip install numpy scipy
 ```
 
-ดาวน์โหลดหรือ clone repository แล้ว import โมดูล `aqeh.py` จากไดเรกทอรีของโปรเจกต์:
+Clone the repository and run Python from its root directory:
+
+```bash
+git clone https://github.com/synthesis496/AQEH32.git
+cd AQEH32
+python
+```
+
+The module is imported directly:
 
 ```python
 import aqeh
 ```
 
-ไม่มีคำสั่ง CLI, `requirements.txt`, test suite หรือขั้นตอน build ที่กำหนดไว้ในโค้ดปัจจุบัน
+There is currently no `requirements.txt`, `pyproject.toml`, setup script, command-line interface, or automated test suite.
 
-## ค่าคงที่และขนาดระบบ
+> Although `scipy.linalg.expm` is imported in `aqeh.py`, the current implementation does not call `expm`.
 
-ค่าตั้งต้นใน `aqeh.py` คือ:
+## Default Configuration
 
-| ชื่อ | ค่าเริ่มต้น | ความหมาย |
+| Constant | Default | Meaning |
 |---|---:|---|
-| `DIM_QUDIT` | `5` | จำนวนระดับของแต่ละ qudit |
-| `N_SITES` | `3` | จำนวนไซต์ที่ฟังก์ชันหลักใช้ |
-| `GAMMA` | `2.0` | อัตราที่ใช้คูณ jump operator ด้วย `sqrt(gamma)` |
-| `TAU_0` | `1.0` | หน่วยเวลาพื้นฐานของตาราง Fibonacci |
-| `FIB` | `[1, 2, 3, 5, 8, 13, 21, 34]` | ตัวคูณเวลาที่กำหนดไว้ล่วงหน้า |
-| `MODULUS` | `5` | modulus สำหรับ conservation checks |
+| `DIM_QUDIT` | `5` | Number of levels in each qudit |
+| `N_SITES` | `3` | Number of sites |
+| `GAMMA` | `2.0` | Healer coupling used in `sqrt(gamma) * L` |
+| `TAU_0` | `1.0` | Base Fibonacci timestamp unit |
+| `FIB` | `[1, 2, 3, 5, 8, 13, 21, 34]` | Fibonacci-like timing sequence |
+| `MODULUS` | `5` | Modulus used by decoder conservation checks |
 
-`total_dim(n_sites=N_SITES)` คืนค่า `DIM_QUDIT ** n_sites`; สำหรับค่าตั้งต้นได้ `125` มิติ เมทริกซ์สถานะในตัวอย่างจึงมีขนาด `125 × 125`
+`total_dim(n_sites=N_SITES)` returns `DIM_QUDIT ** n_sites`. With the defaults, the total Hilbert-space dimension is `5**3 = 125`, and density matrices have shape `125 × 125`.
 
-Charge operators ต่อหนึ่งไซต์ถูกกำหนดเป็น:
+The single-site charge operators are:
 
 ```text
 Q_A_SINGLE = diag(0, 1, 2, 3, 4)
 Q_B_SINGLE = diag(0, 4, 3, 2, 1)
 ```
 
-## วิธีใช้งานตัวอย่าง
+## Basic Example
 
-ตัวอย่างต่อไปเรียกฟังก์ชันที่มีอยู่จริงใน `aqeh.py` ตามลำดับ: สร้างสถานะเริ่มต้น, สร้าง jump operator, วิวัฒน์สถานะ, สร้าง candidate, ถอดรหัส syndrome และส่งผลลัพธ์เข้า `apply_correction`.
+The following example calls the functions implemented in `aqeh.py`: it initializes a state, builds a healing operator, evolves the state, generates decoder candidates, decodes a supplied syndrome, and applies the returned transformation.
 
 ```python
 import numpy as np
 import aqeh
 
-# ระบบเริ่มต้น 3 ไซต์: มิติรวม 5**3 = 125
-n = aqeh.total_dim()
-rho0 = np.zeros((n, n), dtype=complex)
+# Initialize |0,0,0> for a 3-site, 5-level system.
+dim = aqeh.total_dim()
+rho0 = np.zeros((dim, dim), dtype=complex)
 rho0[0, 0] = 1.0
 
-# วิวัฒน์สถานะด้วย jump operator ที่นิยามไว้ในโมดูล
+# Build the healing operator and evolve in 100 equal steps.
 L_heal = aqeh.build_L_heal()
 times = np.linspace(0.0, 1.0, 101)
 states = aqeh.evolve(rho0, L_heal, times)
 rho_final = states[-1]
 
-# สร้างและถอดรหัส candidate errors (ค่าเริ่มต้น max_weight=2)
+# Generate candidates and decode one example syndrome.
 decoder = aqeh.Decoder()
 candidates = decoder.step3_generate_candidates(max_weight=2)
 syndrome = (1, 4)
 error = decoder.decode(syndrome, candidates)
 
-# ใช้ผลลัพธ์จาก decoder กับสถานะสุดท้าย
+# Apply the decoded result to the final evolved state.
 rho_corrected = aqeh.apply_correction(rho_final, error)
 
-print("จำนวนสถานะที่จำลอง:", len(states))
-print("ผล decode:", error)
-print("รูปร่างสถานะหลังแก้:", rho_corrected.shape)
+print("Number of stored states:", len(states))
+print("Decoded error:", error)
+print("Corrected state shape:", rho_corrected.shape)
 ```
 
-> ตัวอย่างนี้สาธิตการเรียก API เท่านั้น ไม่ได้ยืนยันว่า `rho_corrected` เป็นสถานะควอนตัมที่ถูกต้องทางกายภาพ หรือว่า decoder กู้คืน error ที่เกิดขึ้นจริงได้
+This example demonstrates the available API calls. It does not prove that `rho_corrected` is physically valid or that the decoder corrected an actual generated error.
 
-## รายละเอียด API และพฤติกรรม
+## API Reference
 
-### มิติระบบและการฝัง operator
+### Dimension and operator embedding
 
-- `total_dim(n_sites=N_SITES)` คืนมิติรวม `5**n_sites`.
-- `embed(op, site, n_sites=N_SITES)` สร้าง operator ของระบบรวมโดยวาง `op` ไว้ที่ `site` และใช้ identity ที่ไซต์อื่น ๆ โดยใช้ Kronecker product
-- `build_U_Fold()` สร้าง permutation operator ที่กลับระดับ `0 ↔ 4` และ `1 ↔ 3` (ระดับ `2` คงเดิม) สำหรับทุกไซต์ โดยใช้ `N_SITES` คงที่
+- `total_dim(n_sites=N_SITES)` — returns `DIM_QUDIT ** n_sites`.
+- `embed(op, site, n_sites=N_SITES)` — places `op` on `site` and identity operators on the remaining sites using Kronecker products.
+- `build_U_FFold()` — is **not** the implementation name. The available function is `build_U_Fold()`.
 
-### ตารางเวลา Fibonacci
+`build_U_Fold()` builds a single-site permutation operator that maps:
 
-`T_fibonacci(t, tau_0=TAU_0, fib=FIB)` คืน list ของเวลา `n * tau_0` เมื่อ `n` อยู่ใน `fib` และ `n * tau_0 <= t` เท่านั้น ฟังก์ชันนี้สร้างรายการเวลา ไม่ได้เรียก decoder หรือแทรกการ healing เข้าใน `evolve` โดยอัตโนมัติ
+```text
+0 -> 4
+1 -> 3
+2 -> 2
+3 -> 1
+4 -> 0
+```
 
-### Decoder
+It embeds this permutation on every configured site and multiplies the resulting operators.
 
-`Decoder(n_sites=N_SITES)` มีเมธอดดังนี้:
+### Fibonacci timing
 
-1. `weight(e)` นับจำนวนสมาชิกที่ไม่เป็นศูนย์ใน tuple/list
-2. `delta_charge(e)` รวมค่าแนวทแยงของ `Q_A_SINGLE` และ `Q_B_SINGLE` ตามค่าของแต่ละสมาชิกใน `e`
-3. `step1_compute_syndrome(s)` คืนค่า syndrome เดิมโดยไม่แปลง
-4. `step2_check_conservation(syndrome)` ตรวจว่า `(dQA + dQB) % MODULUS == 0`
-5. `step3_generate_candidates(max_weight=2)` สร้าง tuples จากตำแหน่งและค่าระดับ `1..4`
-6. `step4_conservation_filter(candidates)` คัด candidate ที่ผลรวม charge ผ่าน modulus
-7. `step5_mirror_filter(candidates)` กรองเพิ่มเติมโดยคำนวณ charge หลังแทนทุกค่า `x` ด้วย `4 - x`
-8. `step6_minimum_weight(candidates)` เลือก candidate ที่มี weight ต่ำสุด
-9. `decode(syndrome, candidates)` ตรวจ conservation ของ syndrome, ใช้ filters ข้างต้น และคืน candidate น้ำหนักต่ำสุด หรือ string `"FLAG_UNCORRECTABLE"`
+`T_fibonacci(t, tau_0=TAU_0, fib=FIB)` returns:
 
-ข้อควรทราบ: `decode` รับ candidate list เป็นอาร์กิวเมนต์แยกต่างหาก และไม่ได้เทียบค่า syndrome กับ charge ของ candidate โดยตรงหลังตรวจ conservation; ผู้เรียกต้องสร้าง candidate เองด้วย `step3_generate_candidates` หากต้องการใช้ค่าเริ่มต้น นอกจากนี้ การสร้าง candidate จากตำแหน่งซ้ำอาจทำให้ค่าที่ตำแหน่งเดิมถูกเขียนทับ และ tuple ที่ได้อาจมี effective weight ต่ำกว่ารอบที่กำลังสร้าง
+```python
+[n * tau_0 for n in fib if n * tau_0 <= t]
+```
 
-### Passive-healing operator และ evolution
+This function produces timestamps only. It is not called by `evolve()`, and it does not schedule decoding or healing automatically.
 
-- `build_L_heal(gamma=GAMMA)` สร้าง jump matrix ขนาด `125 × 125` จาก single-site jump ที่มีรายการไม่เป็นศูนย์ `(0, 2)`, `(1, 3)`, `(0, 4)` แล้วรวม embedding ของแต่ละไซต์ คูณผลด้วย `sqrt(gamma)`
-- `lindblad_step(rho, L, dt)` คำนวณอนุพันธ์ Lindblad หนึ่งก้าว แล้วอัปเดตด้วย forward Euler: `rho_next = rho + dt * drho`
-- `evolve(rho0, L, times)` วนเรียก `lindblad_step` สำหรับแต่ละช่วง `times[i] - times[i-1]` และคืน list ของสถานะ โดยสมาชิกแรกเป็นสำเนาของ `rho0`
+### Active decoder
 
-การอัปเดตเป็น forward Euler แบบง่าย ไม่ใช่ตัวแก้สมการเชิงตัวเลขแบบ adaptive หรือ exact exponential propagator; ผลลัพธ์อาจขึ้นกับขนาด timestep และโค้ดไม่ได้ตรวจสอบ positivity, trace preservation, รูปร่าง input หรือความถูกต้องของลำดับเวลา
+`Decoder(n_sites=N_SITES)` exposes the following methods:
 
-### การใช้ผล decoder
+1. `weight(e)` — counts values in `e` that are not zero.
+2. `delta_charge(e)` — sums the diagonal charge values for every nonzero or zero component listed in `e`.
+3. `step1_compute_syndrome(s)` — returns the supplied syndrome unchanged.
+4. `step2_check_conservation(syndrome)` — checks that `(dQA + dQB) % MODULUS == 0`.
+5. `step3_generate_candidates(max_weight=2)` — creates candidate tuples containing values `1` through `4`.
+6. `step4_conservation_filter(candidates)` — keeps candidates whose charge sum is divisible by 5.
+7. `step5_mirror_filter(candidates)` — applies `4 - x` to every candidate value and retains candidates passing the charge check.
+8. `step6_minimum_weight(candidates)` — returns a minimum-weight candidate using `min(candidates, key=self.weight)`.
+9. `decode(syndrome, candidates)` — validates the syndrome, applies the two filters, and returns the minimum-weight candidate or `"FLAG_UNCORRECTABLE"`.
 
-`apply_correction(rho, e_star)` คืน `rho` เดิมเมื่อ `e_star == "FLAG_UNCORRECTABLE"`; กรณีอื่นคำนวณ index จาก tuple แล้วสร้างเมทริกซ์ `U` ที่มีสมาชิกไม่เป็นศูนย์สองตำแหน่ง ก่อนคืน `U @ rho @ U.conj().T`. โค้ดปัจจุบันไม่ได้ตรวจว่า `U` เป็น unitary หรือว่าผลลัพธ์เป็น correction operator ทางกายภาพที่ถูกต้อง จึงควรถือเป็น transformation เชิงทดลองตาม implementation ไม่ใช่การรับรองการแก้ไขสถานะ
+The caller must generate candidate tuples explicitly. `decode()` does not directly compare the supplied syndrome to candidate charge values after the initial conservation check.
 
-## ข้อจำกัดของ implementation ปัจจุบัน
+Candidate generation uses `itertools.product` and allows repeated positions in the same candidate. If the same position receives multiple values within one generated combination, later assignments overwrite earlier assignments, so the final tuple may have an effective weight lower than the requested iteration weight.
 
-- หลายฟังก์ชันกำหนดขนาดจาก global `N_SITES=3`; แม้ `total_dim`, `embed` และ `Decoder` จะรับ `n_sites` ได้ แต่การเปลี่ยนจำนวนไซต์ไม่ได้ทำให้ทุกฟังก์ชันรองรับจำนวนไซต์ใหม่โดยอัตโนมัติ
-- `build_U_Fold`, `build_L_heal` และ `apply_correction` ใช้ค่าคงที่ global สำหรับจำนวนไซต์/มิติ
-- `T_fibonacci` ไม่ได้เชื่อมเข้ากับการจำลอง `evolve` หรือ decoder
-- ไม่มีการสร้าง noise/error channel แยกต่างหาก, การวัด syndrome จาก `rho`, การประเมินอัตราความสำเร็จ หรือการวาดกราฟในโค้ด
-- ไม่มี validation สำหรับ input และไม่มีชุดทดสอบอัตโนมัติใน repository ปัจจุบัน
+### Passive healing
 
-## การมีส่วนร่วม
+`build_L_heal(gamma=GAMMA)` constructs a `125 × 125` default jump operator by embedding a single-site jump matrix across all sites and multiplying the result by `sqrt(gamma)`.
 
-ข้อเสนอแนะและการปรับปรุงยินดีรับ โดยเฉพาะการเพิ่ม tests, ตรวจสอบคุณสมบัติทางกายภาพของ evolution/correction, ทำให้จำนวนไซต์กำหนดได้อย่างสม่ำเสมอ และเพิ่มตัวอย่างที่ตรวจผลลัพธ์ได้
+The single-site jump matrix contains three nonzero entries:
 
-ติดต่อ: synthesis496@gmail.com
+```text
+[0, 2] = 1
+[1, 3] = 1
+[0, 4] = 1
+```
+
+`lindblad_step(rho, L, dt)` computes:
+
+```text
+drho/dt = L rho L† - 0.5 * (L†L rho + rho L†L)
+```
+
+and applies one explicit Euler step:
+
+```python
+rho_next = rho + dt * drho
+```
+
+`evolve(rho0, L, times)` stores an initial copy of `rho0`, then calls `lindblad_step()` for every difference `times[i] - times[i-1]`.
+
+This is a small forward-Euler implementation, not an adaptive or exact Lindblad propagator. It does not verify positivity, trace preservation, matrix dimensions, or monotonic time values. The final result can depend strongly on timestep size.
+
+### Correction application
+
+`apply_correction(rho, e_star)`:
+
+- returns `rho` unchanged when `e_star == "FLAG_UNCORRECTABLE"`;
+- otherwise converts the candidate tuple into a basis index;
+- creates a permutation matrix with entries swapping the calculated index and index `0`;
+- returns `U @ rho @ U.conjugate().T`.
+
+The implementation swaps the initial basis state and does not currently verify that the constructed matrix is a valid physical correction operator for the supplied error model. It should therefore be treated as an experimental transformation rather than as a verified quantum-correction implementation.
+
+## Current Limitations
+
+- Most functions assume the global `N_SITES = 3` value.
+- `build_U_Fold()`, `build_L_heal()`, and `apply_correction()` do not fully adapt to arbitrary site counts.
+- Fibonacci timestamps are independent of evolution and decoding.
+- There is no automatic noise or error-generation channel.
+- There is no measurement stage that derives a syndrome directly from `rho`.
+- There is no success-rate calculation or visualization.
+- There is no input validation for time steps, matrix dimensions, or state normalization.
+- There are no automated tests or CI configuration in the repository.
+- The decoder is an algorithmic candidate filter; it is not a complete stabilizer or surface-code decoder.
+
+## Contributing
+
+Contributions may include:
+
+- Automated tests for candidate generation and filters
+- Validation of density-matrix evolution and correction properties
+- Consistent support for configurable site counts
+- Noise and syndrome-generation models
+- Success-rate and fidelity visualization
+- Input validation and numerical stability improvements
+
+Contact: [synthesis496@gmail.com](mailto:synthesis496@gmail.com)
+
+Copyright (c) 2026 Chutiphong Bunloed. All Rights Reserved.
